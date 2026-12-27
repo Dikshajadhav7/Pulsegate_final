@@ -23,6 +23,7 @@
         <module>api-gateway</module>
         <module>pulsegate-common</module>
         <module>auth-service</module>
+        <module>probe-engine</module>
     </modules>
 
     <properties>
