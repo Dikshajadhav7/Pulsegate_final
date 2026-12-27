@@ -31,6 +31,7 @@ class AuthServiceTest {
     private final PasswordEncoder passwordEncoder = mock(PasswordEncoder.class);
     private final JwtService jwtService = mock(JwtService.class);
     private final LoginAttemptService loginAttemptService = mock(LoginAttemptService.class);
+    private final WorkspaceService workspaceService = mock(WorkspaceService.class);
 
     private AuthService authService;
 
@@ -39,7 +40,7 @@ class AuthServiceTest {
         when(passwordEncoder.encode(anyString())).thenAnswer(invocation -> "hashed:" + invocation.getArgument(0));
         when(jwtService.issueAccessToken(anyLong(), anyString(), anyCollection()))
                 .thenReturn(new JwtService.IssuedToken("token", 3600));
-        authService = new AuthService(userRepository, passwordEncoder, jwtService, loginAttemptService);
+        authService = new AuthService(userRepository, passwordEncoder, jwtService, loginAttemptService, workspaceService);
     }
 
     @Test

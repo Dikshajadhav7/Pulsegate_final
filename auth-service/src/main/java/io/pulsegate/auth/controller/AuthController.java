@@ -41,6 +41,11 @@ public class AuthController {
         return authService.login(request.email(), request.password(), servletRequest.getRemoteAddr());
     }
 
+    @PostMapping("/token")
+    public AuthResponses.Token refresh(CallerIdentity caller) {
+        return authService.refresh(caller.requireUserId());
+    }
+
     @GetMapping("/me")
     public AuthResponses.CurrentUser me(CallerIdentity caller) {
         return authService.currentUser(caller.requireUserId());

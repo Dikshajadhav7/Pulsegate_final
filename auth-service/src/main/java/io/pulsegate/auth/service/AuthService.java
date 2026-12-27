@@ -1,6 +1,5 @@
 package io.pulsegate.auth.service;
 
-import java.util.List;
 import java.util.Locale;
 
 import io.pulsegate.auth.dto.AuthResponses;
@@ -23,17 +22,20 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final LoginAttemptService loginAttemptService;
+    private final WorkspaceService workspaceService;
     private final String timingEqualizerHash;
 
     public AuthService(
             UserRepository userRepository,
             PasswordEncoder passwordEncoder,
             JwtService jwtService,
-            LoginAttemptService loginAttemptService) {
+            LoginAttemptService loginAttemptService,
+            WorkspaceService workspaceService) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
         this.loginAttemptService = loginAttemptService;
+        this.workspaceService = workspaceService;
         // Verifying against this hash when the email is unknown keeps the
         // response time of "no such user" indistinguishable from "wrong password".
         this.timingEqualizerHash = passwordEncoder.encode("timing-equalizer-not-a-real-password");
@@ -78,8 +80,21 @@ public class AuthService {
         return new AuthResponses.CurrentUser(user.getId(), user.getEmail());
     }
 
+    /**
+     * Reissues a token with current memberships. Clients call this after
+     * creating or joining a workspace, since the gateway authorises workspace
+     * access from the token's claim.
+     */
+    @Transactional(readOnly = true)
+    public AuthResponses.Token refresh(long userId) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> ApiException.unauthorized("User no longer exists"));
+        return issueToken(user);
+    }
+
     private AuthResponses.Token issueToken(User user) {
-        JwtService.IssuedToken token = jwtService.issueAccessToken(user.getId(), user.getEmail(), List.of());
+        JwtService.IssuedToken token = jwtService.issueAccessToken(
+                user.getId(), user.getEmail(), workspaceService.workspaceIdsForUser(user.getId()));
         return new AuthResponses.Token(token.accessToken(), token.expiresInSeconds());
     }
 
