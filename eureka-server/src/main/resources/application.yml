@@ -1,0 +1,50 @@
+server:
+  port: ${PORT:8761}
+
+spring:
+  application:
+    name: eureka-server
+
+eureka:
+  instance:
+    hostname: ${EUREKA_HOSTNAME:localhost}
+  client:
+    # A single registry node does not replicate to peers. In Kubernetes the
+    # peer list is injected through EUREKA_PEER_URLS to form a replicated pair.
+    register-with-eureka: ${EUREKA_REPLICATE:false}
+    fetch-registry: ${EUREKA_REPLICATE:false}
+    service-url:
+      defaultZone: ${EUREKA_PEER_URLS:http://${eureka.instance.hostname}:${server.port}/eureka/}
+  server:
+    # Self-preservation keeps stale instances registered during network
+    # partitions. It is disabled locally so stopped services disappear quickly.
+    enable-self-preservation: ${EUREKA_SELF_PRESERVATION:false}
+    eviction-interval-timer-in-ms: 15000
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  metrics:
+    tags:
+      application: ${spring.application.name}
+
+---
+spring:
+  config:
+    activate:
+      on-profile: prod
+
+eureka:
+  server:
+    enable-self-preservation: true
+
+logging:
+  structured:
+    format:
+      console: ecs

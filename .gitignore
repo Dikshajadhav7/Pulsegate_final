@@ -1,0 +1,14 @@
+target/
+*.class
+*.log
+.idea/
+*.iml
+.vscode/
+.DS_Store
+node_modules/
+dist/
+coverage/
+.env
+.env.local
+*.pem
+!**/src/test/resources/**/*.pem
