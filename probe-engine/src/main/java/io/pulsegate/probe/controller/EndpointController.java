@@ -4,7 +4,9 @@ import java.util.List;
 
 import io.pulsegate.common.security.CallerIdentity;
 import io.pulsegate.probe.dto.EndpointDtos;
+import io.pulsegate.probe.dto.ProbeDtos;
 import io.pulsegate.probe.service.EndpointService;
+import io.pulsegate.probe.service.ProbeService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -23,9 +25,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class EndpointController {
 
     private final EndpointService endpointService;
+    private final ProbeService probeService;
 
-    public EndpointController(EndpointService endpointService) {
+    public EndpointController(EndpointService endpointService, ProbeService probeService) {
         this.endpointService = endpointService;
+        this.probeService = probeService;
     }
 
     @PostMapping
@@ -56,5 +60,10 @@ public class EndpointController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(@PathVariable long endpointId, CallerIdentity caller) {
         endpointService.delete(endpointId, caller);
+    }
+
+    @PostMapping("/{endpointId}/probe")
+    public ProbeDtos.Result probe(@PathVariable long endpointId, CallerIdentity caller) {
+        return ProbeDtos.Result.from(probeService.runManual(endpointId, caller));
     }
 }

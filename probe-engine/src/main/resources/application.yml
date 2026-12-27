@@ -37,8 +37,49 @@ spring:
       org.quartz.jobStore.clusterCheckinInterval: 10000
       org.quartz.jobStore.misfireThreshold: 30000
       org.quartz.threadPool.threadCount: ${PROBE_THREADS:10}
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      acks: all
+      compression-type: lz4
+      properties:
+        enable.idempotence: true
+        linger.ms: 5
+        delivery.timeout.ms: 10000
+        request.timeout.ms: 4000
+        max.block.ms: 3000
   lifecycle:
     timeout-per-shutdown-phase: 30s
+
+pulsegate:
+  probe:
+    connect-timeout: 5s
+    request-timeout: 10s
+    degraded-latency-ms: ${PROBE_DEGRADED_LATENCY_MS:1000}
+    max-body-size: 1MB
+    allow-private-targets: ${PROBE_ALLOW_PRIVATE_TARGETS:false}
+  kafka:
+    partitions: ${KAFKA_PARTITIONS:6}
+    replication-factor: ${KAFKA_REPLICATION_FACTOR:1}
+
+resilience4j:
+  retry:
+    instances:
+      kafka-producer:
+        max-attempts: 3
+        wait-duration: 200ms
+        enable-exponential-backoff: true
+        exponential-backoff-multiplier: 2
+        ignore-exceptions:
+          - io.github.resilience4j.circuitbreaker.CallNotPermittedException
+  circuitbreaker:
+    instances:
+      kafka-producer:
+        sliding-window-size: 20
+        minimum-number-of-calls: 10
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 30s
+        permitted-number-of-calls-in-half-open-state: 3
 
 eureka:
   client:
@@ -70,6 +111,10 @@ spring:
 logging:
   level:
     io.pulsegate: DEBUG
+
+pulsegate:
+  probe:
+    allow-private-targets: true
 
 ---
 spring:

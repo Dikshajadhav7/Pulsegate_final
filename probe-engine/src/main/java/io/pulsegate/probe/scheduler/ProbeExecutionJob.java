@@ -3,6 +3,7 @@ package io.pulsegate.probe.scheduler;
 import java.time.Instant;
 
 import io.pulsegate.probe.repository.ProbeJobRepository;
+import io.pulsegate.probe.service.ProbeService;
 import org.quartz.DisallowConcurrentExecution;
 import org.quartz.JobExecutionContext;
 import org.slf4j.Logger;
@@ -20,10 +21,15 @@ public class ProbeExecutionJob extends QuartzJobBean {
 
     private static final Logger log = LoggerFactory.getLogger(ProbeExecutionJob.class);
 
+    private final ProbeService probeService;
     private final ProbeJobRepository probeJobRepository;
     private final TransactionTemplate transactionTemplate;
 
-    public ProbeExecutionJob(ProbeJobRepository probeJobRepository, TransactionTemplate transactionTemplate) {
+    public ProbeExecutionJob(
+            ProbeService probeService,
+            ProbeJobRepository probeJobRepository,
+            TransactionTemplate transactionTemplate) {
+        this.probeService = probeService;
         this.probeJobRepository = probeJobRepository;
         this.transactionTemplate = transactionTemplate;
     }
@@ -31,8 +37,15 @@ public class ProbeExecutionJob extends QuartzJobBean {
     @Override
     protected void executeInternal(JobExecutionContext context) {
         long endpointId = context.getMergedJobDataMap().getLong(ProbeScheduler.ENDPOINT_ID_KEY);
-        log.debug("Probe fired for endpoint {}", endpointId);
-        Instant nextRun = context.getNextFireTime() == null ? null : context.getNextFireTime().toInstant();
-        transactionTemplate.executeWithoutResult(status -> probeJobRepository.updateNextRun(endpointId, nextRun));
+        try {
+            probeService.runScheduled(endpointId);
+        } catch (RuntimeException exception) {
+            // Never let an exception escape to Quartz: it would be logged and
+            // swallowed anyway, and the next firing must still happen.
+            log.error("Probe execution failed for endpoint {}", endpointId, exception);
+        } finally {
+            Instant nextRun = context.getNextFireTime() == null ? null : context.getNextFireTime().toInstant();
+            transactionTemplate.executeWithoutResult(status -> probeJobRepository.updateNextRun(endpointId, nextRun));
+        }
     }
 }

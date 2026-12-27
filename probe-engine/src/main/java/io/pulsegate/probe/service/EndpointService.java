@@ -7,6 +7,7 @@ import java.util.Objects;
 
 import io.pulsegate.common.security.CallerIdentity;
 import io.pulsegate.common.web.ApiException;
+import io.pulsegate.probe.client.ResilientProbeExecutor;
 import io.pulsegate.probe.dto.EndpointDtos;
 import io.pulsegate.probe.model.Endpoint;
 import io.pulsegate.probe.model.ProbeJob;
@@ -27,16 +28,19 @@ public class EndpointService {
     private final EndpointRepository endpointRepository;
     private final ProbeJobRepository probeJobRepository;
     private final ProbeScheduler probeScheduler;
+    private final ResilientProbeExecutor probeExecutor;
     private final Clock clock;
 
     public EndpointService(
             EndpointRepository endpointRepository,
             ProbeJobRepository probeJobRepository,
             ProbeScheduler probeScheduler,
+            ResilientProbeExecutor probeExecutor,
             Clock clock) {
         this.endpointRepository = endpointRepository;
         this.probeJobRepository = probeJobRepository;
         this.probeScheduler = probeScheduler;
+        this.probeExecutor = probeExecutor;
         this.clock = clock;
     }
 
@@ -80,6 +84,7 @@ public class EndpointService {
         Endpoint endpoint = requireAccessible(endpointId, caller);
         probeScheduler.unschedule(endpointId);
         endpointRepository.delete(endpoint);
+        probeExecutor.forget(endpointId);
     }
 
     @Transactional(readOnly = true)
