@@ -1,7 +1,12 @@
 package io.pulsegate.common.web;
 
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
+import java.util.stream.Collectors;
+
+import com.fasterxml.jackson.databind.JsonMappingException;
+import com.fasterxml.jackson.databind.exc.InvalidFormatException;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
@@ -57,8 +62,29 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.BAD_REQUEST, "Request validation failed", request, fieldErrors);
     }
 
+    /**
+     * Jackson's own messages name internal classes and quote the request
+     * back, so they are reduced to the offending field and, for enums, the
+     * values it accepts.
+     */
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    ResponseEntity<ErrorResponse> handleUnreadableBody(HttpMessageNotReadableException exception, HttpServletRequest request) {
+        if (exception.getCause() instanceof JsonMappingException mappingException && !mappingException.getPath().isEmpty()) {
+            String field = mappingException.getPath().stream()
+                    .map(reference -> reference.getFieldName() != null ? reference.getFieldName() : "[" + reference.getIndex() + "]")
+                    .collect(Collectors.joining(".")).replace(".[", "[");
+            String message = "has an invalid value";
+            if (mappingException instanceof InvalidFormatException invalidFormat && invalidFormat.getTargetType().isEnum()) {
+                message = "must be one of " + Arrays.stream(invalidFormat.getTargetType().getEnumConstants())
+                        .map(Object::toString).collect(Collectors.joining(", "));
+            }
+            return build(HttpStatus.BAD_REQUEST, "Request validation failed", request,
+                    List.of(new ErrorResponse.FieldError(field, message)));
+        }
+        return build(HttpStatus.BAD_REQUEST, "Request body is missing or is not valid JSON", request, List.of());
+    }
+
     @ExceptionHandler({
-            HttpMessageNotReadableException.class,
             MissingServletRequestParameterException.class,
             MethodArgumentTypeMismatchException.class
     })
