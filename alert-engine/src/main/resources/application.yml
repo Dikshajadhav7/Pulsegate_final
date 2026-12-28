@@ -51,6 +51,19 @@ spring:
       # Read on the evaluation path; suppression fails open, so a slow Redis
       # should be abandoned quickly rather than delay every alert.
       timeout: 500ms
+  mail:
+    host: ${SMTP_HOST:localhost}
+    port: ${SMTP_PORT:1025}
+    username: ${SMTP_USERNAME:}
+    password: ${SMTP_PASSWORD:}
+    properties:
+      mail.smtp.auth: ${SMTP_AUTH:false}
+      mail.smtp.starttls.enable: ${SMTP_STARTTLS:false}
+      # Without these JavaMail waits forever on a stalled server, holding a
+      # notification thread for good.
+      mail.smtp.connectiontimeout: 5000
+      mail.smtp.timeout: 5000
+      mail.smtp.writetimeout: 5000
   lifecycle:
     timeout-per-shutdown-phase: 20s
 
@@ -58,6 +71,14 @@ pulsegate:
   kafka:
     partitions: ${KAFKA_PARTITIONS:6}
     replication-factor: ${KAFKA_REPLICATION_FACTOR:1}
+  notifications:
+    email:
+      enabled: ${EMAIL_NOTIFICATIONS_ENABLED:true}
+      from: ${EMAIL_FROM:alerts@pulsegate.local}
+      send-resolved: true
+    console-url: ${CONSOLE_URL:http://localhost:5173}
+    directory-url: ${AUTH_SERVICE_URL:http://auth-service}
+    directory-timeout: 2s
 
 resilience4j:
   retry:
@@ -69,6 +90,23 @@ resilience4j:
         exponential-backoff-multiplier: 2
         ignore-exceptions:
           - io.github.resilience4j.circuitbreaker.CallNotPermittedException
+      auth-service:
+        max-attempts: 2
+        wait-duration: 300ms
+        ignore-exceptions:
+          - io.github.resilience4j.circuitbreaker.CallNotPermittedException
+          - org.springframework.web.client.HttpClientErrorException
+      # SMTP servers throttle and greylist; a few seconds between attempts
+      # gets past most of that, and the sender is off the evaluation path.
+      smtp:
+        max-attempts: 3
+        wait-duration: 2s
+        enable-exponential-backoff: true
+        exponential-backoff-multiplier: 2
+        ignore-exceptions:
+          - io.github.resilience4j.circuitbreaker.CallNotPermittedException
+          - org.springframework.mail.MailAuthenticationException
+          - org.springframework.mail.MailParseException
   circuitbreaker:
     instances:
       kafka-producer:
@@ -77,6 +115,20 @@ resilience4j:
         failure-rate-threshold: 50
         wait-duration-in-open-state: 30s
         permitted-number-of-calls-in-half-open-state: 3
+      auth-service:
+        sliding-window-size: 20
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 30s
+        permitted-number-of-calls-in-half-open-state: 2
+        ignore-exceptions:
+          - org.springframework.web.client.HttpClientErrorException
+      smtp:
+        sliding-window-size: 10
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 60s
+        permitted-number-of-calls-in-half-open-state: 2
 
 eureka:
   client:
@@ -95,6 +147,13 @@ management:
     health:
       probes:
         enabled: true
+  # Both degrade gracefully (suppression fails open, mail is retried and
+  # reported), so neither should mark the service down and get it restarted.
+  health:
+    mail:
+      enabled: false
+    redis:
+      enabled: false
   metrics:
     tags:
       application: ${spring.application.name}

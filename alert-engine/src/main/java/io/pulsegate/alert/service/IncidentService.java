@@ -151,6 +151,13 @@ public class IncidentService {
         return new IncidentDtos.Detail(IncidentDtos.Summary.from(incident), timeline);
     }
 
+    /** Puts a delivery outcome on the incident's timeline; runs after the send, in its own transaction. */
+    @Transactional
+    public void recordNotification(long incidentId, boolean delivered, String detail) {
+        eventRepository.save(new IncidentEvent(incidentId, clock.instant(),
+                delivered ? IncidentEvent.Type.NOTIFIED : IncidentEvent.Type.NOTIFICATION_FAILED, detail));
+    }
+
     /** Incidents in other workspaces answer 404, so their ids cannot be probed. */
     Incident requireVisible(long incidentId, CallerIdentity caller) {
         return incidentRepository.findById(incidentId)

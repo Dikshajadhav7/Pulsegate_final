@@ -9,7 +9,8 @@ import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
 /**
- * Announces incident changes once they are committed. Running after commit
+ * Announces incident changes once they are committed: to Kafka on the
+ * calling thread, by email on the notification pool. Running after commit
  * means a rolled-back evaluation never produces an alert; the price is that
  * a crash between commit and send loses the announcement, which an outbox
  * table would close.
@@ -20,9 +21,11 @@ public class IncidentEventDispatcher {
     private static final Logger log = LoggerFactory.getLogger(IncidentEventDispatcher.class);
 
     private final AlertEventProducer producer;
+    private final EmailNotificationService emailNotificationService;
 
-    public IncidentEventDispatcher(AlertEventProducer producer) {
+    public IncidentEventDispatcher(AlertEventProducer producer, EmailNotificationService emailNotificationService) {
         this.producer = producer;
+        this.emailNotificationService = emailNotificationService;
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
@@ -35,6 +38,7 @@ public class IncidentEventDispatcher {
         } catch (Exception exception) {
             log.warn("Could not publish alert.fired for incident {}: {}", fired.incidentId(), exception.toString());
         }
+        emailNotificationService.notifyFired(fired);
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
@@ -46,5 +50,6 @@ public class IncidentEventDispatcher {
         } catch (Exception exception) {
             log.warn("Could not publish alert.resolved for incident {}: {}", resolved.incidentId(), exception.toString());
         }
+        emailNotificationService.notifyResolved(resolved);
     }
 }
