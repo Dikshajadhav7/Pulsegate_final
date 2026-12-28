@@ -228,6 +228,26 @@ handling. Integration tests use Testcontainers for PostgreSQL, Kafka and
 Redis, and run the consumer pipelines end to end. They need a running Docker
 daemon and are skipped without one.
 
+### End-to-end scenario
+
+`scripts/e2e.mjs` drives a running Compose stack through the gateway the way
+a user would, and checks the result in each service and in MailHog:
+
+```
+PROBE_ALLOW_PRIVATE_TARGETS=true docker compose -f docker/docker-compose.yml up -d --build
+node scripts/e2e.mjs
+```
+
+It registers a user and creates a workspace, two dependent endpoints and their
+rules. Then it takes the upstream endpoint down and checks four things: the
+incident opens, the result reaches analytics through Kafka, and an email
+arrives. The fourth check is that the downstream incident is suppressed with
+no email. After that, the scenario pushes an SLA policy into breach and waits
+for the scheduled burn-rate job to open a second incident. It then recovers
+the endpoint and checks the resolution and its email. Finally it runs a chain
+probe that passes an extracted value between requests, and confirms that API
+keys can read data but cannot mint keys.
+
 ## API documentation
 
 The REST endpoints, error format and Kafka topic contracts are documented in
@@ -240,6 +260,10 @@ The REST endpoints, error format and Kafka topic contracts are documented in
   event. For probe results that costs a single data point, since the next
   check produces a fresh one. An alert notification lost this way would need
   an outbox to fix.
+- An email refused during an SMTP outage, including while the circuit breaker
+  stays open afterwards (60 seconds), is not retried later. It is recorded on
+  the incident timeline and published to `notification.delivery_failed`,
+  which is where a redelivery worker would plug in.
 - Suppression is decided when an incident opens. If a downstream endpoint
   fails before its upstream's incident exists, the downstream alert goes out.
   It is not suppressed afterwards.
