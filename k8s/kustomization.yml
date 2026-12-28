@@ -1,0 +1,20 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: pulsegate
+resources:
+  - namespace.yml
+  - configmaps.yml
+  - secrets.yml
+  - postgres-statefulset.yml
+  - kafka-statefulset.yml
+  - redis-deployment.yml
+  - eureka-deployment.yml
+  - auth-service-deployment.yml
+  - probe-engine-deployment.yml
+  - analytics-service-deployment.yml
+  - alert-engine-deployment.yml
+  - api-gateway-deployment.yml
+  - console-deployment.yml
+  - prometheus-deployment.yml
+  - ingress.yml
+  - network-policies.yml

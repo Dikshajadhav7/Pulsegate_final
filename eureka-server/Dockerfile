@@ -16,13 +16,13 @@ COPY --from=build /workspace/eureka-server/target/eureka-server.jar app.jar
 RUN java -Djarmode=tools -jar app.jar extract --layers --launcher --destination layers
 
 FROM eclipse-temurin:21-jre-alpine
-RUN addgroup -S pulsegate && adduser -S -G pulsegate pulsegate
+RUN addgroup -S -g 10001 pulsegate && adduser -S -u 10001 -G pulsegate pulsegate
 WORKDIR /app
 COPY --from=extract /extract/layers/dependencies/ ./
 COPY --from=extract /extract/layers/spring-boot-loader/ ./
 COPY --from=extract /extract/layers/snapshot-dependencies/ ./
 COPY --from=extract /extract/layers/application/ ./
-USER pulsegate
+USER 10001
 EXPOSE 8761
 ENV SPRING_PROFILES_ACTIVE=prod \
     JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError"

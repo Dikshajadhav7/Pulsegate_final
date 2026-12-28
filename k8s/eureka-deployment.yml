@@ -1,0 +1,139 @@
+# Eureka runs as a StatefulSet rather than a Deployment: peers replicate to
+# each other by name, which needs the stable per-pod DNS a headless Service
+# gives StatefulSet pods.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: eureka
+  namespace: pulsegate
+  labels:
+    app.kubernetes.io/name: eureka
+    app.kubernetes.io/part-of: pulsegate
+data:
+  SPRING_PROFILES_ACTIVE: prod
+  EUREKA_REPLICATE: "true"
+  EUREKA_PEER_URLS: http://eureka-0.eureka-headless.pulsegate.svc.cluster.local:8761/eureka/,http://eureka-1.eureka-headless.pulsegate.svc.cluster.local:8761/eureka/
+  JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: eureka
+  namespace: pulsegate
+  labels:
+    app.kubernetes.io/name: eureka
+    app.kubernetes.io/part-of: pulsegate
+spec:
+  replicas: 2
+  serviceName: eureka-headless
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: eureka
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: eureka
+        app.kubernetes.io/part-of: pulsegate
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: eureka
+          image: pulsegate/eureka-server:0.1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8761
+          envFrom:
+            - configMapRef:
+                name: eureka
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: EUREKA_HOSTNAME
+              value: $(POD_NAME).eureka-headless.pulsegate.svc.cluster.local
+          resources:
+            requests:
+              cpu: 100m
+              memory: 384Mi
+            limits:
+              memory: 384Mi
+          startupProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 5
+            failureThreshold: 24
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: http
+            periodSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: eureka-headless
+  namespace: pulsegate
+  labels:
+    app.kubernetes.io/name: eureka
+    app.kubernetes.io/part-of: pulsegate
+spec:
+  clusterIP: None
+  # Peers must resolve each other while still starting up.
+  publishNotReadyAddresses: true
+  selector:
+    app.kubernetes.io/name: eureka
+  ports:
+    - name: http
+      port: 8761
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: eureka
+  namespace: pulsegate
+  labels:
+    app.kubernetes.io/name: eureka
+    app.kubernetes.io/part-of: pulsegate
+spec:
+  selector:
+    app.kubernetes.io/name: eureka
+  ports:
+    - name: http
+      port: 8761
+      targetPort: http
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: eureka
+  namespace: pulsegate
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: eureka

@@ -1,0 +1,36 @@
+# The gateway is the only backend reachable from outside the cluster. /api
+# goes to it directly rather than through the console's nginx so the gateway
+# sees one proxy hop, matching RATE_LIMIT_TRUSTED_PROXIES.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: pulsegate
+  namespace: pulsegate
+  labels:
+    app.kubernetes.io/part-of: pulsegate
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: 1m
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "30"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [pulsegate.example.com]
+      secretName: pulsegate-tls
+  rules:
+    - host: pulsegate.example.com
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: api-gateway
+                port:
+                  name: http
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: console
+                port:
+                  name: http

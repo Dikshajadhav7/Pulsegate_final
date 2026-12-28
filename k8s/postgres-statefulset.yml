@@ -1,0 +1,347 @@
+# One PostgreSQL instance per service: no service can read another's tables,
+# and each database can be sized, backed up and upgraded on its own. These are
+# single primaries; for real HA, replace them with an operator such as
+# CloudNativePG and keep the Service names.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: auth-db
+  namespace: pulsegate
+  labels:
+    app.kubernetes.io/name: auth-db
+    app.kubernetes.io/component: database
+    app.kubernetes.io/part-of: pulsegate
+spec:
+  replicas: 1
+  serviceName: auth-db
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: auth-db
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: auth-db
+        app.kubernetes.io/component: database
+        app.kubernetes.io/part-of: pulsegate
+    spec:
+      securityContext:
+        fsGroup: 70
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          ports:
+            - name: postgres
+              containerPort: 5432
+          env:
+            - name: POSTGRES_DB
+              value: auth_db
+            - name: POSTGRES_USER
+              value: pulsegate
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: pulsegate-postgres
+                  key: password
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              memory: 512Mi
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "pulsegate", "-d", "auth_db"]
+            periodSeconds: 5
+          livenessProbe:
+            exec:
+              command: ["pg_isready", "-U", "pulsegate", "-d", "auth_db"]
+            initialDelaySeconds: 30
+            periodSeconds: 15
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 10Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: auth-db
+  namespace: pulsegate
+  labels:
+    app.kubernetes.io/name: auth-db
+    app.kubernetes.io/component: database
+    app.kubernetes.io/part-of: pulsegate
+spec:
+  selector:
+    app.kubernetes.io/name: auth-db
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: probe-db
+  namespace: pulsegate
+  labels:
+    app.kubernetes.io/name: probe-db
+    app.kubernetes.io/component: database
+    app.kubernetes.io/part-of: pulsegate
+spec:
+  replicas: 1
+  serviceName: probe-db
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: probe-db
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: probe-db
+        app.kubernetes.io/component: database
+        app.kubernetes.io/part-of: pulsegate
+    spec:
+      securityContext:
+        fsGroup: 70
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          ports:
+            - name: postgres
+              containerPort: 5432
+          env:
+            - name: POSTGRES_DB
+              value: probe_db
+            - name: POSTGRES_USER
+              value: pulsegate
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: pulsegate-postgres
+                  key: password
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              memory: 512Mi
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "pulsegate", "-d", "probe_db"]
+            periodSeconds: 5
+          livenessProbe:
+            exec:
+              command: ["pg_isready", "-U", "pulsegate", "-d", "probe_db"]
+            initialDelaySeconds: 30
+            periodSeconds: 15
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 10Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: probe-db
+  namespace: pulsegate
+  labels:
+    app.kubernetes.io/name: probe-db
+    app.kubernetes.io/component: database
+    app.kubernetes.io/part-of: pulsegate
+spec:
+  selector:
+    app.kubernetes.io/name: probe-db
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: analytics-db
+  namespace: pulsegate
+  labels:
+    app.kubernetes.io/name: analytics-db
+    app.kubernetes.io/component: database
+    app.kubernetes.io/part-of: pulsegate
+spec:
+  replicas: 1
+  serviceName: analytics-db
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: analytics-db
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: analytics-db
+        app.kubernetes.io/component: database
+        app.kubernetes.io/part-of: pulsegate
+    spec:
+      securityContext:
+        fsGroup: 70
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          ports:
+            - name: postgres
+              containerPort: 5432
+          env:
+            - name: POSTGRES_DB
+              value: analytics_db
+            - name: POSTGRES_USER
+              value: pulsegate
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: pulsegate-postgres
+                  key: password
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              memory: 512Mi
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "pulsegate", "-d", "analytics_db"]
+            periodSeconds: 5
+          livenessProbe:
+            exec:
+              command: ["pg_isready", "-U", "pulsegate", "-d", "analytics_db"]
+            initialDelaySeconds: 30
+            periodSeconds: 15
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 10Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: analytics-db
+  namespace: pulsegate
+  labels:
+    app.kubernetes.io/name: analytics-db
+    app.kubernetes.io/component: database
+    app.kubernetes.io/part-of: pulsegate
+spec:
+  selector:
+    app.kubernetes.io/name: analytics-db
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: alert-db
+  namespace: pulsegate
+  labels:
+    app.kubernetes.io/name: alert-db
+    app.kubernetes.io/component: database
+    app.kubernetes.io/part-of: pulsegate
+spec:
+  replicas: 1
+  serviceName: alert-db
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: alert-db
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: alert-db
+        app.kubernetes.io/component: database
+        app.kubernetes.io/part-of: pulsegate
+    spec:
+      securityContext:
+        fsGroup: 70
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          ports:
+            - name: postgres
+              containerPort: 5432
+          env:
+            - name: POSTGRES_DB
+              value: alert_db
+            - name: POSTGRES_USER
+              value: pulsegate
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: pulsegate-postgres
+                  key: password
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              memory: 512Mi
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "pulsegate", "-d", "alert_db"]
+            periodSeconds: 5
+          livenessProbe:
+            exec:
+              command: ["pg_isready", "-U", "pulsegate", "-d", "alert_db"]
+            initialDelaySeconds: 30
+            periodSeconds: 15
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 10Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: alert-db
+  namespace: pulsegate
+  labels:
+    app.kubernetes.io/name: alert-db
+    app.kubernetes.io/component: database
+    app.kubernetes.io/part-of: pulsegate
+spec:
+  selector:
+    app.kubernetes.io/name: alert-db
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres

@@ -1,0 +1,21 @@
+# Settings shared by every Spring service. Service-specific values live in the
+# ConfigMap next to each Deployment.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pulsegate-platform
+  namespace: pulsegate
+  labels:
+    app.kubernetes.io/part-of: pulsegate
+data:
+  SPRING_PROFILES_ACTIVE: prod
+  EUREKA_URL: http://eureka-0.eureka-headless.pulsegate.svc.cluster.local:8761/eureka/,http://eureka-1.eureka-headless.pulsegate.svc.cluster.local:8761/eureka/
+  KAFKA_BOOTSTRAP_SERVERS: kafka-0.kafka-headless.pulsegate.svc.cluster.local:9092,kafka-1.kafka-headless.pulsegate.svc.cluster.local:9092,kafka-2.kafka-headless.pulsegate.svc.cluster.local:9092
+  KAFKA_PARTITIONS: "6"
+  KAFKA_REPLICATION_FACTOR: "3"
+  KAFKA_LISTENER_CONCURRENCY: "3"
+  REDIS_HOST: redis
+  REDIS_PORT: "6379"
+  DB_PORT: "5432"
+  DB_USER: pulsegate
+  JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError
