@@ -4,6 +4,8 @@
 
 FROM maven:3.9-eclipse-temurin-21 AS build
 WORKDIR /workspace
+# Bounded so several image builds can run on a laptop-sized Docker VM.
+ENV MAVEN_OPTS="-Xmx768m -XX:+UseSerialGC"
 COPY . .
 RUN --mount=type=cache,target=/root/.m2 \
     mvn -B -q -pl alert-engine -am package -Dmaven.test.skip=true

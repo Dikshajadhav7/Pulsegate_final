@@ -13,6 +13,11 @@
 
 name: pulsegate
 
+x-java-service: &java-service
+  restart: unless-stopped
+  # MaxRAMPercentage in the images sizes the heap from this limit.
+  mem_limit: 640m
+
 x-service-env: &service-env
   SPRING_PROFILES_ACTIVE: prod
   EUREKA_URL: http://eureka-server:8761/eureka/
@@ -68,6 +73,7 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       # Services declare their topics with explicit partition counts.
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_HEAP_OPTS: -Xms384m -Xmx384m
     volumes:
       - kafka-data:/var/lib/kafka/data
     healthcheck:
@@ -154,22 +160,22 @@ services:
       - "8025:8025"
 
   eureka-server:
+    <<: *java-service
     build:
       context: ..
       dockerfile: eureka-server/Dockerfile
     image: pulsegate/eureka-server:local
-    restart: unless-stopped
     ports:
       - "8761:8761"
     environment:
       SPRING_PROFILES_ACTIVE: prod
 
   auth-service:
+    <<: *java-service
     build:
       context: ..
       dockerfile: auth-service/Dockerfile
     image: pulsegate/auth-service:local
-    restart: unless-stopped
     depends_on:
       eureka-server:
         condition: service_healthy
@@ -188,11 +194,11 @@ services:
       - jwt-keys:/keys:ro
 
   probe-engine:
+    <<: *java-service
     build:
       context: ..
       dockerfile: probe-engine/Dockerfile
     image: pulsegate/probe-engine:local
-    restart: unless-stopped
     depends_on:
       <<: *platform
       probe-db:
@@ -204,11 +210,11 @@ services:
       PROBE_ALLOW_PRIVATE_TARGETS: ${PROBE_ALLOW_PRIVATE_TARGETS:-false}
 
   analytics-service:
+    <<: *java-service
     build:
       context: ..
       dockerfile: analytics-service/Dockerfile
     image: pulsegate/analytics-service:local
-    restart: unless-stopped
     depends_on:
       <<: *platform
       analytics-db:
@@ -218,11 +224,11 @@ services:
       DB_HOST: analytics-db
 
   alert-engine:
+    <<: *java-service
     build:
       context: ..
       dockerfile: alert-engine/Dockerfile
     image: pulsegate/alert-engine:local
-    restart: unless-stopped
     depends_on:
       <<: *platform
       alert-db:
@@ -239,11 +245,11 @@ services:
       CONSOLE_URL: http://localhost:3000
 
   api-gateway:
+    <<: *java-service
     build:
       context: ..
       dockerfile: api-gateway/Dockerfile
     image: pulsegate/api-gateway:local
-    restart: unless-stopped
     depends_on:
       eureka-server:
         condition: service_healthy
