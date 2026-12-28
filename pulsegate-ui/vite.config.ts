@@ -15,6 +15,18 @@ export default defineConfig({
       '/api': { target: process.env.PULSEGATE_GATEWAY_URL ?? 'http://localhost:8080', changeOrigin: true },
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        // Vendor code changes far less often than the app; separate chunks
+        // stay cached across deploys.
+        manualChunks: {
+          react: ['react', 'react-dom', 'react-router-dom', '@tanstack/react-query'],
+          charts: ['recharts'],
+        },
+      },
+    },
+  },
   test: {
     environment: 'node',
     include: ['src/**/*.test.ts'],
