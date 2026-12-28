@@ -7,6 +7,9 @@
 # MailHog      http://localhost:8025
 # Prometheus   http://localhost:9090
 # Grafana      http://localhost:3001  (admin / admin)
+#
+# Postgres (5433-5436), Redis (6379), Kafka (9092) and SMTP (1025) are also
+# published so services can run from the IDE against this infrastructure.
 
 name: pulsegate
 
@@ -76,6 +79,8 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
+    ports:
+      - "6379:6379"
     command: ["redis-server", "--appendonly", "yes"]
     volumes:
       - redis-data:/data
@@ -87,6 +92,8 @@ services:
 
   auth-db:
     <<: *postgres
+    ports:
+      - "5433:5432"
     environment:
       <<: *postgres-env
       POSTGRES_DB: auth_db
@@ -95,6 +102,8 @@ services:
 
   probe-db:
     <<: *postgres
+    ports:
+      - "5434:5432"
     environment:
       <<: *postgres-env
       POSTGRES_DB: probe_db
@@ -103,6 +112,8 @@ services:
 
   analytics-db:
     <<: *postgres
+    ports:
+      - "5435:5432"
     environment:
       <<: *postgres-env
       POSTGRES_DB: analytics_db
@@ -111,6 +122,8 @@ services:
 
   alert-db:
     <<: *postgres
+    ports:
+      - "5436:5432"
     environment:
       <<: *postgres-env
       POSTGRES_DB: alert_db
@@ -137,6 +150,7 @@ services:
     image: mailhog/mailhog:v1.0.1
     restart: unless-stopped
     ports:
+      - "1025:1025"
       - "8025:8025"
 
   eureka-server:
