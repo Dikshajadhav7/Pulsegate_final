@@ -2,8 +2,11 @@ package io.pulsegate.alert.service;
 
 import java.net.ConnectException;
 import java.net.SocketTimeoutException;
+import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -22,6 +25,7 @@ import jakarta.mail.internet.MimeMessage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.mail.MailAuthenticationException;
+import org.springframework.mail.MailSendException;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.scheduling.annotation.Async;
@@ -159,13 +163,27 @@ public class EmailNotificationService {
         if (failure instanceof MailAuthenticationException) {
             return "SMTP_AUTH";
         }
-        Throwable cause = failure;
-        for (int depth = 0; cause != null && depth < 10; depth++, cause = cause.getCause()) {
-            if (cause instanceof SocketTimeoutException) {
+        // Jakarta Mail reports the network failure through getNextException
+        // and Spring through per-message failures, neither of which is a
+        // cause, so all three links are followed. The bound guards against
+        // chains that loop back on themselves.
+        Deque<Throwable> pending = new ArrayDeque<>(List.of(failure));
+        for (int visited = 0; !pending.isEmpty() && visited < 20; visited++) {
+            Throwable current = pending.pop();
+            if (current instanceof SocketTimeoutException) {
                 return "SMTP_TIMEOUT";
             }
-            if (cause instanceof ConnectException) {
+            if (current instanceof ConnectException || current instanceof UnknownHostException) {
                 return "SMTP_UNREACHABLE";
+            }
+            if (current.getCause() != null && current.getCause() != current) {
+                pending.add(current.getCause());
+            }
+            if (current instanceof MessagingException messaging && messaging.getNextException() != null) {
+                pending.add(messaging.getNextException());
+            }
+            if (current instanceof MailSendException send) {
+                pending.addAll(send.getFailedMessages().values());
             }
         }
         return "SMTP_ERROR";

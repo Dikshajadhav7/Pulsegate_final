@@ -13,12 +13,14 @@ import static org.mockito.Mockito.when;
 
 import java.net.ConnectException;
 import java.net.SocketTimeoutException;
+import java.net.UnknownHostException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 
 import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
@@ -175,6 +177,16 @@ class EmailNotificationServiceTest {
 
         assertThat(EmailNotificationService.classify(refused)).isEqualTo("SMTP_UNREACHABLE");
         assertThat(EmailNotificationService.classify(new MailSendException("550 rejected"))).isEqualTo("SMTP_ERROR");
+    }
+
+    @Test
+    void findsNetworkFailuresReportedPerMessage() {
+        // How JavaMailSenderImpl reports a server whose name does not resolve:
+        // no cause, only the failed-message map.
+        MailSendException unresolved = new MailSendException(Map.of(
+                "message", new MessagingException("Couldn't connect to host", new UnknownHostException("mailhog"))));
+
+        assertThat(EmailNotificationService.classify(unresolved)).isEqualTo("SMTP_UNREACHABLE");
     }
 
     private static List<String> addresses(Address[] addresses) {
