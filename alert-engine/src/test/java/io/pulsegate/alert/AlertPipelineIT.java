@@ -20,9 +20,11 @@ import io.pulsegate.alert.repository.AlertRuleRepository;
 import io.pulsegate.alert.repository.IncidentRepository;
 import io.pulsegate.alert.service.CascadingFailureService;
 import io.pulsegate.common.security.CallerIdentity;
+import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.junit.jupiter.api.AfterEach;
@@ -31,6 +33,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.kafka.KafkaProperties;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -52,6 +56,26 @@ import org.testcontainers.kafka.KafkaContainer;
 })
 @Testcontainers(disabledWithoutDocker = true)
 class AlertPipelineIT {
+
+    // The inbound topics belong to probe-engine and analytics-service.
+    @TestConfiguration
+    static class InboundTopics {
+
+        @Bean
+        NewTopic probeResultsTopic() {
+            return new NewTopic(Topics.PROBE_RESULTS, 1, (short) 1);
+        }
+
+        @Bean
+        NewTopic chainResultsTopic() {
+            return new NewTopic(Topics.CHAIN_RESULTS, 1, (short) 1);
+        }
+
+        @Bean
+        NewTopic burnRateTopic() {
+            return new NewTopic(Topics.SLA_BURN_RATE, 1, (short) 1);
+        }
+    }
 
     @Container
     @ServiceConnection
@@ -88,9 +112,12 @@ class AlertPipelineIT {
 
     @BeforeEach
     void setUp() {
+        Map<String, Object> producerProperties = kafkaProperties.buildProducerProperties();
+        producerProperties.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, KAFKA.getBootstrapServers());
         producer = new KafkaTemplate<>(new DefaultKafkaProducerFactory<>(
-                kafkaProperties.buildProducerProperties(), new StringSerializer(), new StringSerializer()));
+                producerProperties, new StringSerializer(), new StringSerializer()));
         Map<String, Object> consumerProperties = kafkaProperties.buildConsumerProperties();
+        consumerProperties.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, KAFKA.getBootstrapServers());
         consumerProperties.put(ConsumerConfig.GROUP_ID_CONFIG, "alert-pipeline-it");
         consumerProperties.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
         firedConsumer = new KafkaConsumer<>(consumerProperties, new StringDeserializer(), new StringDeserializer());

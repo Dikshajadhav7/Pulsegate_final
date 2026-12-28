@@ -6,11 +6,14 @@ import static org.awaitility.Awaitility.await;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Map;
 import java.util.Set;
 
 import io.pulsegate.analytics.dto.AnalyticsDtos;
 import io.pulsegate.analytics.service.AnalyticsService;
 import io.pulsegate.common.security.CallerIdentity;
+import org.apache.kafka.clients.admin.NewTopic;
+import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -18,6 +21,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.kafka.KafkaProperties;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
@@ -38,6 +43,22 @@ import org.testcontainers.kafka.KafkaContainer;
 })
 @Testcontainers(disabledWithoutDocker = true)
 class ProbeResultConsumerIT {
+
+    // probe-engine owns these topics in a real deployment, so this service
+    // does not declare them itself.
+    @TestConfiguration
+    static class InboundTopics {
+
+        @Bean
+        NewTopic probeResultsTopic() {
+            return new NewTopic(Topics.PROBE_RESULTS, 1, (short) 1);
+        }
+
+        @Bean
+        NewTopic chainResultsTopic() {
+            return new NewTopic(Topics.CHAIN_RESULTS, 1, (short) 1);
+        }
+    }
 
     @Container
     @ServiceConnection
@@ -64,8 +85,10 @@ class ProbeResultConsumerIT {
     /** Raw strings, so malformed payloads can be sent as-is. */
     @BeforeEach
     void createRawTemplate() {
+        Map<String, Object> producerProperties = kafkaProperties.buildProducerProperties();
+        producerProperties.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, KAFKA.getBootstrapServers());
         kafkaTemplate = new KafkaTemplate<>(new DefaultKafkaProducerFactory<>(
-                kafkaProperties.buildProducerProperties(), new StringSerializer(), new StringSerializer()));
+                producerProperties, new StringSerializer(), new StringSerializer()));
     }
 
     @AfterEach

@@ -5,8 +5,10 @@ import java.util.Map;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.pulsegate.probe.kafka.Topics;
 import org.apache.kafka.clients.admin.NewTopic;
+import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.kafka.KafkaConnectionDetails;
 import org.springframework.boot.autoconfigure.kafka.KafkaProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -25,8 +27,12 @@ public class KafkaConfig {
      * consumers in other services bind to their own classes, not ours.
      */
     @Bean
-    ProducerFactory<String, Object> producerFactory(KafkaProperties kafkaProperties, ObjectMapper objectMapper) {
+    ProducerFactory<String, Object> producerFactory(
+            KafkaProperties kafkaProperties, KafkaConnectionDetails connectionDetails, ObjectMapper objectMapper) {
         Map<String, Object> config = kafkaProperties.buildProducerProperties();
+        // Connection details, not properties, carry the address when it comes
+        // from somewhere other than spring.kafka.*, such as Testcontainers.
+        config.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, connectionDetails.getProducerBootstrapServers());
         JsonSerializer<Object> valueSerializer = new JsonSerializer<>(objectMapper);
         valueSerializer.setAddTypeInfo(false);
         return new DefaultKafkaProducerFactory<>(config, new StringSerializer(), valueSerializer);
