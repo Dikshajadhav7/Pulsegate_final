@@ -1,0 +1,15 @@
+# syntax=docker/dockerfile:1.7
+FROM node:22-alpine AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci
+COPY . .
+RUN npm run build
+
+FROM nginxinc/nginx-unprivileged:1.27-alpine
+COPY nginx.conf.template /etc/nginx/templates/default.conf.template
+COPY --from=build /app/dist /usr/share/nginx/html
+# The gateway address differs between Compose and Kubernetes; the stock image
+# renders templates with envsubst at startup.
+ENV GATEWAY_URL=http://api-gateway:8080
+EXPOSE 8080

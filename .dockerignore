@@ -1,0 +1,9 @@
+.git
+**/target
+**/node_modules
+pulsegate-ui
+k8s
+docker
+*.md
+.idea
+.vscode
