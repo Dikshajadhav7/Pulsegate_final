@@ -24,6 +24,7 @@
         <module>pulsegate-common</module>
         <module>auth-service</module>
         <module>probe-engine</module>
+        <module>analytics-service</module>
     </modules>
 
     <properties>
