@@ -44,6 +44,13 @@ spring:
         delivery.timeout.ms: 10000
         request.timeout.ms: 4000
         max.block.ms: 3000
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      # Read on the evaluation path; suppression fails open, so a slow Redis
+      # should be abandoned quickly rather than delay every alert.
+      timeout: 500ms
   lifecycle:
     timeout-per-shutdown-phase: 20s
 

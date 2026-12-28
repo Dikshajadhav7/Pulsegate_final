@@ -8,6 +8,7 @@ import java.util.Objects;
 import io.pulsegate.alert.dto.AlertRuleDtos;
 import io.pulsegate.alert.model.AlertCondition;
 import io.pulsegate.alert.model.AlertRule;
+import io.pulsegate.alert.model.Incident;
 import io.pulsegate.alert.model.AlertSignal;
 import io.pulsegate.alert.model.Severity;
 import io.pulsegate.alert.repository.AlertRuleRepository;
@@ -34,11 +35,17 @@ public class AlertRuleService {
 
     private final AlertRuleRepository ruleRepository;
     private final RuleStateRepository ruleStateRepository;
+    private final IncidentService incidentService;
     private final Clock clock;
 
-    public AlertRuleService(AlertRuleRepository ruleRepository, RuleStateRepository ruleStateRepository, Clock clock) {
+    public AlertRuleService(
+            AlertRuleRepository ruleRepository,
+            RuleStateRepository ruleStateRepository,
+            IncidentService incidentService,
+            Clock clock) {
         this.ruleRepository = ruleRepository;
         this.ruleStateRepository = ruleStateRepository;
+        this.incidentService = incidentService;
         this.clock = clock;
     }
 
@@ -73,15 +80,23 @@ public class AlertRuleService {
                 || rule.getCondition() != spec.condition()
                 || rule.getThreshold() != spec.threshold();
         rule.apply(spec);
-        if (semanticsChanged) {
+        if (!rule.isActive()) {
+            incidentService.closeForRule(rule.getId(), Incident.Resolution.RULE_REMOVED);
+            ruleStateRepository.reset(rule.getId());
+        } else if (semanticsChanged) {
+            incidentService.closeForRule(rule.getId(), Incident.Resolution.RULE_CHANGED);
             ruleStateRepository.reset(rule.getId());
         }
         return AlertRuleDtos.Rule.from(rule);
     }
 
+    /** Soft delete, because incidents keep a foreign key to the rule that raised them. */
     @Transactional
     public void delete(long ruleId, CallerIdentity caller) {
-        ruleRepository.delete(requireVisible(ruleId, caller));
+        AlertRule rule = requireVisible(ruleId, caller);
+        rule.markDeleted();
+        incidentService.closeForRule(rule.getId(), Incident.Resolution.RULE_REMOVED);
+        ruleStateRepository.reset(rule.getId());
     }
 
     public AlertRuleDtos.TestResult test(AlertRuleDtos.TestRequest request) {

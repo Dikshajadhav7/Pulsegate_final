@@ -1,12 +1,10 @@
 package io.pulsegate.alert.kafka;
 
-import java.util.List;
-
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.pulsegate.alert.model.AlertSignal;
-import io.pulsegate.alert.service.AlertEvaluationService;
+import io.pulsegate.alert.service.AlertProcessor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.kafka.annotation.KafkaListener;
@@ -24,12 +22,12 @@ public class AlertEventConsumer {
     private static final Logger log = LoggerFactory.getLogger(AlertEventConsumer.class);
 
     private final ObjectMapper objectMapper;
-    private final AlertEvaluationService evaluationService;
+    private final AlertProcessor alertProcessor;
     private final MeterRegistry meterRegistry;
 
-    public AlertEventConsumer(ObjectMapper objectMapper, AlertEvaluationService evaluationService, MeterRegistry meterRegistry) {
+    public AlertEventConsumer(ObjectMapper objectMapper, AlertProcessor alertProcessor, MeterRegistry meterRegistry) {
         this.objectMapper = objectMapper;
-        this.evaluationService = evaluationService;
+        this.alertProcessor = alertProcessor;
         this.meterRegistry = meterRegistry;
     }
 
@@ -64,12 +62,7 @@ public class AlertEventConsumer {
     }
 
     private void handle(String topic, AlertSignal signal) {
-        List<AlertEvaluationService.RuleDecision> decisions = evaluationService.evaluate(signal);
-        for (AlertEvaluationService.RuleDecision decision : decisions) {
-            if (decision.outcome() == AlertEvaluationService.RuleDecision.Outcome.FIRING) {
-                log.info("Rule {} firing on endpoint {}: {}", decision.rule().getId(), signal.endpointId(), decision.reason());
-            }
-        }
+        alertProcessor.process(signal);
         meterRegistry.counter("pulsegate.alert.events", "topic", topic, "outcome", "evaluated").increment();
     }
 

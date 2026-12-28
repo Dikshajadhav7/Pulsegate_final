@@ -10,9 +10,11 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import org.hibernate.annotations.SQLRestriction;
 
 @Entity
 @Table(name = "alert_rules")
+@SQLRestriction("deleted = false")
 public class AlertRule {
 
     @Id
@@ -41,6 +43,9 @@ public class AlertRule {
 
     @Column(name = "active", nullable = false)
     private boolean active;
+
+    @Column(name = "deleted", nullable = false)
+    private boolean deleted;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -116,6 +121,12 @@ public class AlertRule {
 
     public boolean isActive() {
         return active;
+    }
+
+    /** Soft delete: the row stays for the incidents that reference it, and disappears from every query. */
+    public void markDeleted() {
+        this.deleted = true;
+        this.active = false;
     }
 
     public Instant getCreatedAt() {

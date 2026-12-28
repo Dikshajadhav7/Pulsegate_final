@@ -16,6 +16,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.util.ClassUtils;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingRequestHeaderException;
@@ -84,12 +85,24 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.BAD_REQUEST, "Request body is missing or is not valid JSON", request, List.of());
     }
 
-    @ExceptionHandler({
-            MissingServletRequestParameterException.class,
-            MethodArgumentTypeMismatchException.class
-    })
-    ResponseEntity<ErrorResponse> handleMalformedRequest(Exception exception, HttpServletRequest request) {
-        return build(HttpStatus.BAD_REQUEST, "Malformed request: " + rootMessage(exception), request, List.of());
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    ResponseEntity<ErrorResponse> handleMissingParameter(MissingServletRequestParameterException exception, HttpServletRequest request) {
+        return build(HttpStatus.BAD_REQUEST, "Request validation failed", request,
+                List.of(new ErrorResponse.FieldError(exception.getParameterName(), "is required")));
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    ResponseEntity<ErrorResponse> handleTypeMismatch(MethodArgumentTypeMismatchException exception, HttpServletRequest request) {
+        Class<?> requiredType = exception.getRequiredType();
+        String message = "has an invalid value";
+        if (requiredType != null && requiredType.isEnum()) {
+            message = "must be one of " + Arrays.stream(requiredType.getEnumConstants())
+                    .map(Object::toString).collect(Collectors.joining(", "));
+        } else if (requiredType != null && Number.class.isAssignableFrom(ClassUtils.resolvePrimitiveIfNecessary(requiredType))) {
+            message = "must be a number";
+        }
+        return build(HttpStatus.BAD_REQUEST, "Request validation failed", request,
+                List.of(new ErrorResponse.FieldError(exception.getName(), message)));
     }
 
     @ExceptionHandler(MissingRequestHeaderException.class)
