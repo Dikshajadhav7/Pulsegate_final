@@ -50,16 +50,33 @@ public class ResilientProbeExecutor {
                 .build());
     }
 
-    public ProbeResponse execute(long endpointId, ProbeRequest request) throws Exception {
-        String name = NAME_PREFIX + endpointId;
-        CircuitBreaker circuitBreaker = circuitBreakers.circuitBreaker(name);
-        Retry retry = retries.retry(name);
+    public static String endpointKey(long endpointId) {
+        return NAME_PREFIX + endpointId;
+    }
+
+    public static String chainStepKey(long endpointId, int stepOrder) {
+        return NAME_PREFIX + endpointId + "-step-" + stepOrder;
+    }
+
+    public ProbeResponse execute(String targetKey, ProbeRequest request) throws Exception {
+        CircuitBreaker circuitBreaker = circuitBreakers.circuitBreaker(targetKey);
+        Retry retry = retries.retry(targetKey);
         Callable<ProbeResponse> guarded = CircuitBreaker.decorateCallable(circuitBreaker, () -> httpProbeClient.execute(request));
         return Retry.decorateCallable(retry, guarded).call();
     }
 
     public void forget(long endpointId) {
-        circuitBreakers.remove(NAME_PREFIX + endpointId);
-        retries.remove(NAME_PREFIX + endpointId);
+        String endpointName = endpointKey(endpointId);
+        String stepPrefix = endpointName + "-step-";
+        circuitBreakers.getAllCircuitBreakers().stream()
+                .map(CircuitBreaker::getName)
+                .filter(name -> name.equals(endpointName) || name.startsWith(stepPrefix))
+                .toList()
+                .forEach(circuitBreakers::remove);
+        retries.getAllRetries().stream()
+                .map(Retry::getName)
+                .filter(name -> name.equals(endpointName) || name.startsWith(stepPrefix))
+                .toList()
+                .forEach(retries::remove);
     }
 }

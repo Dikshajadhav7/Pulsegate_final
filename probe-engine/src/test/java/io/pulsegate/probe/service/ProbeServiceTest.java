@@ -2,105 +2,66 @@ package io.pulsegate.probe.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import java.net.ConnectException;
-import java.net.http.HttpHeaders;
-import java.net.http.HttpTimeoutException;
-import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
-import java.time.ZoneOffset;
-import java.util.Map;
+import java.util.List;
 
-import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
-import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
-import io.pulsegate.probe.client.ProbeRequest;
-import io.pulsegate.probe.client.ProbeResponse;
-import io.pulsegate.probe.client.ResilientProbeExecutor;
-import io.pulsegate.probe.config.ProbeProperties;
+import io.pulsegate.probe.kafka.ChainResultEvent;
 import io.pulsegate.probe.kafka.ProbeResultEvent;
 import io.pulsegate.probe.kafka.ProbeResultProducer;
+import io.pulsegate.probe.model.ChainStep;
 import io.pulsegate.probe.model.Endpoint;
 import io.pulsegate.probe.model.ProbeStatus;
+import io.pulsegate.probe.repository.ChainStepRepository;
 import io.pulsegate.probe.repository.EndpointRepository;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.test.util.ReflectionTestUtils;
-import org.springframework.util.unit.DataSize;
 
 class ProbeServiceTest {
 
-    private static final Instant NOW = Instant.parse("2025-01-15T10:30:00.123456Z");
+    private static final Instant NOW = Instant.parse("2025-01-15T10:30:00.123Z");
 
-    private final ResilientProbeExecutor executor = mock(ResilientProbeExecutor.class);
+    private final ChainStepRepository chainStepRepository = mock(ChainStepRepository.class);
+    private final TargetProber targetProber = mock(TargetProber.class);
+    private final ChainProbeService chainProbeService = mock(ChainProbeService.class);
     private final ProbeResultProducer producer = mock(ProbeResultProducer.class);
-    private ProbeService probeService;
-
-    @BeforeEach
-    void setUp() {
-        ProbeProperties properties = new ProbeProperties(Duration.ofSeconds(5), Duration.ofSeconds(10), 1000,
-                DataSize.ofMegabytes(1), false, "test", null);
-        probeService = new ProbeService(mock(EndpointRepository.class), mock(EndpointService.class), executor, producer,
-                properties, new SimpleMeterRegistry(), Clock.fixed(NOW, ZoneOffset.UTC));
-    }
+    private final ProbeService probeService = new ProbeService(mock(EndpointRepository.class), chainStepRepository,
+            mock(EndpointService.class), targetProber, chainProbeService, producer, new SimpleMeterRegistry());
 
     @Test
     void publishesTheDocumentedProbeResultContract() throws Exception {
-        when(executor.execute(anyLong(), any())).thenReturn(response(200, 142));
+        when(targetProber.probe(anyString(), any(), anyInt()))
+                .thenReturn(new ProbeOutcome(NOW, ProbeStatus.UP, 200, 142L, 1024, "{}", null, null));
 
-        ProbeOutcome outcome = probeService.probeAndPublish(endpoint());
+        probeService.probeAndPublish(endpoint());
 
         ArgumentCaptor<ProbeResultEvent> published = ArgumentCaptor.forClass(ProbeResultEvent.class);
         verify(producer).publishProbeResult(published.capture());
-        assertThat(published.getValue()).isEqualTo(new ProbeResultEvent(
-                123L, 1L, Instant.parse("2025-01-15T10:30:00.123Z"), "UP", 200, 142L, 1024));
-        assertThat(outcome.status()).isEqualTo(ProbeStatus.UP);
+        assertThat(published.getValue()).isEqualTo(new ProbeResultEvent(123L, 1L, NOW, "UP", 200, 142L, 1024));
+        verify(producer, never()).publishChainResult(any());
     }
 
     @Test
-    void reportsTimeoutsAsDownWithTheTimeoutAsLatency() throws Exception {
-        when(executor.execute(anyLong(), any())).thenThrow(new HttpTimeoutException("request timed out"));
+    void runsAndPublishesTheChainWhenTheEndpointHasSteps() throws Exception {
+        ProbeOutcome rootOutcome = new ProbeOutcome(NOW, ProbeStatus.UP, 200, 80L, 10, "{}", null, null);
+        List<ChainStep> steps = List.of(new ChainStep(123L, 1, "https://api.example.com/data", "GET", null, null, 200));
+        ChainResultEvent chainResult = new ChainResultEvent(123L, 123L, 1L, NOW, "PASS", List.of());
+        when(targetProber.probe(anyString(), any(), anyInt())).thenReturn(rootOutcome);
+        when(chainStepRepository.findByEndpointIdOrderByStepOrderAsc(123L)).thenReturn(steps);
+        when(chainProbeService.run(any(), any(), any())).thenReturn(chainResult);
 
-        ProbeOutcome outcome = probeService.probe(123L, request(), 200);
+        probeService.probeAndPublish(endpoint());
 
-        assertThat(outcome.status()).isEqualTo(ProbeStatus.DOWN);
-        assertThat(outcome.failureReason()).isEqualTo("TIMEOUT");
-        assertThat(outcome.latencyMs()).isEqualTo(10_000L);
-        assertThat(outcome.httpCode()).isNull();
-    }
-
-    @Test
-    void reportsConnectionFailuresAndOpenCircuitsDistinctly() throws Exception {
-        when(executor.execute(anyLong(), any()))
-                .thenThrow(new ConnectException("refused"))
-                .thenThrow(CallNotPermittedException.createCallNotPermittedException(CircuitBreaker.ofDefaults("probe-target-123")));
-
-        assertThat(probeService.probe(123L, request(), 200).failureReason()).isEqualTo("CONNECTION_FAILED");
-        assertThat(probeService.probe(123L, request(), 200).failureReason()).isEqualTo("CIRCUIT_OPEN");
-    }
-
-    @Test
-    void unexpectedStatusIsDownEvenWhenFast() throws Exception {
-        when(executor.execute(anyLong(), any())).thenReturn(response(503, 12));
-
-        ProbeOutcome outcome = probeService.probe(123L, request(), 200);
-
-        assertThat(outcome.status()).isEqualTo(ProbeStatus.DOWN);
-        assertThat(outcome.httpCode()).isEqualTo(503);
-    }
-
-    private static ProbeResponse response(int status, long latencyMs) {
-        return new ProbeResponse(status, latencyMs, 1024, "{}", HttpHeaders.of(Map.of(), (name, value) -> true));
-    }
-
-    private static ProbeRequest request() {
-        return new ProbeRequest("https://api.example.com/health", "GET", Map.of());
+        verify(chainProbeService).run(any(Endpoint.class), org.mockito.ArgumentMatchers.eq(rootOutcome), org.mockito.ArgumentMatchers.eq(steps));
+        verify(producer).publishChainResult(chainResult);
     }
 
     private static Endpoint endpoint() {

@@ -46,6 +46,12 @@ public class ProbeResultProducer {
         send(Topics.PROBE_RESULTS, event.endpointId(), event);
     }
 
+    @Retry(name = "kafka-producer")
+    @CircuitBreaker(name = "kafka-producer", fallbackMethod = "dropChainResult")
+    public void publishChainResult(ChainResultEvent event) throws InterruptedException, ExecutionException, TimeoutException {
+        send(Topics.CHAIN_RESULTS, event.endpointId(), event);
+    }
+
     protected void send(String topic, long endpointId, Object payload)
             throws InterruptedException, ExecutionException, TimeoutException {
         kafkaTemplate.send(topic, Long.toString(endpointId), payload).get(SEND_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
@@ -55,5 +61,11 @@ public class ProbeResultProducer {
     private void dropProbeResult(ProbeResultEvent event, Throwable failure) {
         droppedEvents.increment();
         log.error("Dropped probe result for endpoint {} at {}: {}", event.endpointId(), event.timestamp(), failure.toString());
+    }
+
+    @SuppressWarnings("unused")
+    private void dropChainResult(ChainResultEvent event, Throwable failure) {
+        droppedEvents.increment();
+        log.error("Dropped chain result for endpoint {} at {}: {}", event.endpointId(), event.timestamp(), failure.toString());
     }
 }

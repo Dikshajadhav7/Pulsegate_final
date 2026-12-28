@@ -43,4 +43,11 @@ public class KafkaConfig {
             @Value("${pulsegate.kafka.replication-factor:1}") short replicationFactor) {
         return TopicBuilder.name(Topics.PROBE_RESULTS).partitions(partitions).replicas(replicationFactor).build();
     }
+
+    @Bean
+    NewTopic chainResultsTopic(
+            @Value("${pulsegate.kafka.partitions:6}") int partitions,
+            @Value("${pulsegate.kafka.replication-factor:1}") short replicationFactor) {
+        return TopicBuilder.name(Topics.CHAIN_RESULTS).partitions(partitions).replicas(replicationFactor).build();
+    }
 }

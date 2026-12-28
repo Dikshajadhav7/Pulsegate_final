@@ -106,6 +106,7 @@ public class EndpointService {
         if (!ProbeSchedule.isAllowed(frequency)) {
             throw ApiException.badRequest("frequencyMinutes must be one of " + ProbeSchedule.ALLOWED_FREQUENCIES);
         }
+        ChainService.validateExtractor(extractor);
         return new Endpoint.EndpointSpec(
                 name.trim(),
                 url.trim(),

@@ -1,26 +1,19 @@
 package io.pulsegate.probe.service;
 
-import java.io.IOException;
-import java.net.http.HttpTimeoutException;
-import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
-import java.time.temporal.ChronoUnit;
+import java.util.List;
 
-import javax.net.ssl.SSLException;
-
-import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import io.pulsegate.common.security.CallerIdentity;
-import io.pulsegate.probe.client.BlockedTargetException;
 import io.pulsegate.probe.client.ProbeRequest;
-import io.pulsegate.probe.client.ProbeResponse;
 import io.pulsegate.probe.client.ResilientProbeExecutor;
-import io.pulsegate.probe.config.ProbeProperties;
+import io.pulsegate.probe.kafka.ChainResultEvent;
 import io.pulsegate.probe.kafka.ProbeResultEvent;
 import io.pulsegate.probe.kafka.ProbeResultProducer;
+import io.pulsegate.probe.model.ChainStep;
 import io.pulsegate.probe.model.Endpoint;
+import io.pulsegate.probe.repository.ChainStepRepository;
 import io.pulsegate.probe.repository.EndpointRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -37,28 +30,28 @@ public class ProbeService {
     private static final Logger log = LoggerFactory.getLogger(ProbeService.class);
 
     private final EndpointRepository endpointRepository;
+    private final ChainStepRepository chainStepRepository;
     private final EndpointService endpointService;
-    private final ResilientProbeExecutor probeExecutor;
+    private final TargetProber targetProber;
+    private final ChainProbeService chainProbeService;
     private final ProbeResultProducer resultProducer;
-    private final ProbeProperties properties;
     private final MeterRegistry meterRegistry;
-    private final Clock clock;
 
     public ProbeService(
             EndpointRepository endpointRepository,
+            ChainStepRepository chainStepRepository,
             EndpointService endpointService,
-            ResilientProbeExecutor probeExecutor,
+            TargetProber targetProber,
+            ChainProbeService chainProbeService,
             ProbeResultProducer resultProducer,
-            ProbeProperties properties,
-            MeterRegistry meterRegistry,
-            Clock clock) {
+            MeterRegistry meterRegistry) {
         this.endpointRepository = endpointRepository;
+        this.chainStepRepository = chainStepRepository;
         this.endpointService = endpointService;
-        this.probeExecutor = probeExecutor;
+        this.targetProber = targetProber;
+        this.chainProbeService = chainProbeService;
         this.resultProducer = resultProducer;
-        this.properties = properties;
         this.meterRegistry = meterRegistry;
-        this.clock = clock;
     }
 
     public void runScheduled(long endpointId) {
@@ -74,46 +67,23 @@ public class ProbeService {
     }
 
     ProbeOutcome probeAndPublish(Endpoint endpoint) {
-        ProbeOutcome outcome = probe(endpoint.getId(), new ProbeRequest(endpoint.getUrl(), endpoint.getMethod(), endpoint.getHeaders()),
+        ProbeOutcome outcome = targetProber.probe(
+                ResilientProbeExecutor.endpointKey(endpoint.getId()),
+                new ProbeRequest(endpoint.getUrl(), endpoint.getMethod(), endpoint.getHeaders()),
                 endpoint.getExpectedStatus());
         recordMetrics(outcome);
-        publish(endpoint, outcome);
+        publishProbeResult(endpoint, outcome);
+
+        List<ChainStep> steps = chainStepRepository.findByEndpointIdOrderByStepOrderAsc(endpoint.getId());
+        if (!steps.isEmpty()) {
+            ChainResultEvent chainResult = chainProbeService.run(endpoint, outcome, steps);
+            meterRegistry.counter("pulsegate.chain.executions", "status", chainResult.overallStatus()).increment();
+            publishChainResult(chainResult);
+        }
         return outcome;
     }
 
-    public ProbeOutcome probe(long endpointId, ProbeRequest request, int expectedStatus) {
-        Instant startedAt = clock.instant().truncatedTo(ChronoUnit.MILLIS);
-        try {
-            ProbeResponse response = probeExecutor.execute(endpointId, request);
-            return new ProbeOutcome(
-                    startedAt,
-                    ProbeClassifier.classify(response.statusCode(), expectedStatus, response.latencyMs(), properties.degradedLatencyMs()),
-                    response.statusCode(),
-                    response.latencyMs(),
-                    response.responseSize(),
-                    response.body(),
-                    null);
-        } catch (CallNotPermittedException exception) {
-            return ProbeOutcome.failed(startedAt, "CIRCUIT_OPEN", null);
-        } catch (HttpTimeoutException exception) {
-            return ProbeOutcome.failed(startedAt, "TIMEOUT", properties.requestTimeout().toMillis());
-        } catch (BlockedTargetException exception) {
-            log.info("Blocked probe of endpoint {}: {}", endpointId, exception.getMessage());
-            return ProbeOutcome.failed(startedAt, "TARGET_BLOCKED", null);
-        } catch (SSLException exception) {
-            return ProbeOutcome.failed(startedAt, "TLS_ERROR", null);
-        } catch (IOException exception) {
-            return ProbeOutcome.failed(startedAt, "CONNECTION_FAILED", null);
-        } catch (InterruptedException exception) {
-            Thread.currentThread().interrupt();
-            return ProbeOutcome.failed(startedAt, "INTERRUPTED", null);
-        } catch (Exception exception) {
-            log.warn("Unexpected probe failure for endpoint {}", endpointId, exception);
-            return ProbeOutcome.failed(startedAt, "PROBE_ERROR", null);
-        }
-    }
-
-    private void publish(Endpoint endpoint, ProbeOutcome outcome) {
+    private void publishProbeResult(Endpoint endpoint, ProbeOutcome outcome) {
         ProbeResultEvent event = new ProbeResultEvent(
                 endpoint.getId(),
                 endpoint.getWorkspaceId(),
@@ -129,6 +99,16 @@ public class ProbeService {
         } catch (Exception exception) {
             // The producer's fallback already counted and logged the drop.
             log.debug("Probe result for endpoint {} not published", endpoint.getId(), exception);
+        }
+    }
+
+    private void publishChainResult(ChainResultEvent event) {
+        try {
+            resultProducer.publishChainResult(event);
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+        } catch (Exception exception) {
+            log.debug("Chain result for endpoint {} not published", event.endpointId(), exception);
         }
     }
 
