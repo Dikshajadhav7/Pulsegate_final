@@ -33,8 +33,43 @@ spring:
         max.poll.records: 200
     listener:
       concurrency: ${KAFKA_LISTENER_CONCURRENCY:3}
+    producer:
+      acks: all
+      compression-type: lz4
+      properties:
+        enable.idempotence: true
+        delivery.timeout.ms: 10000
+        request.timeout.ms: 4000
+        max.block.ms: 3000
   lifecycle:
     timeout-per-shutdown-phase: 20s
+
+pulsegate:
+  scheduling:
+    # Disabled in tests that seed data and assert on it without a job racing them.
+    enabled: ${SCHEDULING_ENABLED:true}
+  kafka:
+    partitions: ${KAFKA_PARTITIONS:6}
+    replication-factor: ${KAFKA_REPLICATION_FACTOR:1}
+
+resilience4j:
+  retry:
+    instances:
+      kafka-producer:
+        max-attempts: 3
+        wait-duration: 200ms
+        enable-exponential-backoff: true
+        exponential-backoff-multiplier: 2
+        ignore-exceptions:
+          - io.github.resilience4j.circuitbreaker.CallNotPermittedException
+  circuitbreaker:
+    instances:
+      kafka-producer:
+        sliding-window-size: 20
+        minimum-number-of-calls: 10
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 30s
+        permitted-number-of-calls-in-half-open-state: 3
 
 eureka:
   client:

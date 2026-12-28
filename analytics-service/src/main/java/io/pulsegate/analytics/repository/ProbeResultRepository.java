@@ -12,6 +12,7 @@ import java.util.Optional;
 import io.pulsegate.analytics.kafka.ProbeResultMessage;
 import io.pulsegate.analytics.model.ProbeResult;
 import io.pulsegate.analytics.model.TrendStats;
+import io.pulsegate.analytics.service.BurnRateCalculator;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -165,6 +166,42 @@ public class ProbeResultRepository {
                 resultSet.getLong("endpoint_id"),
                 instant(resultSet, "bucket_start"),
                 nullableDouble(resultSet, "avg_latency")));
+    }
+
+    /**
+     * Counts for all three SLA windows in one index range scan over the
+     * period. Scoped by workspace as well as endpoint: a policy may be created
+     * before its endpoint has reported, and must never count results that
+     * later arrive under another workspace.
+     */
+    public BurnRateCalculator.WindowCounts windowCounts(
+            long workspaceId, long endpointId, Instant shortSince, Instant longSince, Instant periodSince) {
+        return jdbc.queryForObject("""
+                SELECT count(*) FILTER (WHERE timestamp >= :shortSince)                      AS short_total,
+                       count(*) FILTER (WHERE timestamp >= :shortSince AND status = 'DOWN')  AS short_failures,
+                       count(*) FILTER (WHERE timestamp >= :longSince)                       AS long_total,
+                       count(*) FILTER (WHERE timestamp >= :longSince AND status = 'DOWN')   AS long_failures,
+                       count(*)                                                              AS period_total,
+                       count(*) FILTER (WHERE status = 'DOWN')                               AS period_failures
+                FROM probe_results
+                WHERE endpoint_id = :endpointId AND timestamp >= :periodSince AND workspace_id = :workspaceId
+                """, new MapSqlParameterSource()
+                .addValue("workspaceId", workspaceId)
+                .addValue("endpointId", endpointId)
+                .addValue("shortSince", toOffset(shortSince))
+                .addValue("longSince", toOffset(longSince))
+                .addValue("periodSince", toOffset(periodSince)), (resultSet, rowNumber) -> new BurnRateCalculator.WindowCounts(
+                resultSet.getLong("short_total"),
+                resultSet.getLong("short_failures"),
+                resultSet.getLong("long_total"),
+                resultSet.getLong("long_failures"),
+                resultSet.getLong("period_total"),
+                resultSet.getLong("period_failures")));
+    }
+
+    public int deleteOlderThan(Instant cutoff) {
+        return jdbc.update("DELETE FROM probe_results WHERE timestamp < :cutoff",
+                new MapSqlParameterSource("cutoff", toOffset(cutoff)));
     }
 
     public record SeriesBucket(Instant bucketStart, long checks, long failures, Double avgLatency, Double p95) {

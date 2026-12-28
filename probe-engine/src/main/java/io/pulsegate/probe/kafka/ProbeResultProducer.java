@@ -23,6 +23,11 @@ import org.springframework.stereotype.Component;
  * <p>Delivery is at-least-once with a bounded retry; a result that still
  * cannot be sent is dropped and counted. A transactional outbox would close
  * that gap at the cost of a write per probe.
+ *
+ * <p>The fallback sits on the retry, the outermost aspect, so the breaker
+ * records every attempt and the drop happens only once retries are spent or
+ * the breaker is open. On the breaker it would swallow the first failure and
+ * the retry would never run.
  */
 @Component
 public class ProbeResultProducer {
@@ -40,14 +45,14 @@ public class ProbeResultProducer {
                 .register(meterRegistry);
     }
 
-    @Retry(name = "kafka-producer")
-    @CircuitBreaker(name = "kafka-producer", fallbackMethod = "dropProbeResult")
+    @Retry(name = "kafka-producer", fallbackMethod = "dropProbeResult")
+    @CircuitBreaker(name = "kafka-producer")
     public void publishProbeResult(ProbeResultEvent event) throws InterruptedException, ExecutionException, TimeoutException {
         send(Topics.PROBE_RESULTS, event.endpointId(), event);
     }
 
-    @Retry(name = "kafka-producer")
-    @CircuitBreaker(name = "kafka-producer", fallbackMethod = "dropChainResult")
+    @Retry(name = "kafka-producer", fallbackMethod = "dropChainResult")
+    @CircuitBreaker(name = "kafka-producer")
     public void publishChainResult(ChainResultEvent event) throws InterruptedException, ExecutionException, TimeoutException {
         send(Topics.CHAIN_RESULTS, event.endpointId(), event);
     }

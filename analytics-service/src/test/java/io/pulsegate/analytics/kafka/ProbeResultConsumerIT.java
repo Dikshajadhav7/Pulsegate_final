@@ -11,11 +11,16 @@ import java.util.Set;
 import io.pulsegate.analytics.dto.AnalyticsDtos;
 import io.pulsegate.analytics.service.AnalyticsService;
 import io.pulsegate.common.security.CallerIdentity;
+import org.apache.kafka.common.serialization.StringSerializer;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.kafka.KafkaProperties;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
@@ -46,13 +51,27 @@ class ProbeResultConsumerIT {
             new CallerIdentity(CallerIdentity.AuthType.USER, 1L, "ops@example.com", null, Set.of(1L));
 
     @Autowired
-    private KafkaTemplate<String, String> kafkaTemplate;
+    private KafkaProperties kafkaProperties;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
     @Autowired
     private AnalyticsService analyticsService;
+
+    private KafkaTemplate<String, String> kafkaTemplate;
+
+    /** Raw strings, so malformed payloads can be sent as-is. */
+    @BeforeEach
+    void createRawTemplate() {
+        kafkaTemplate = new KafkaTemplate<>(new DefaultKafkaProducerFactory<>(
+                kafkaProperties.buildProducerProperties(), new StringSerializer(), new StringSerializer()));
+    }
+
+    @AfterEach
+    void closeRawTemplate() {
+        kafkaTemplate.destroy();
+    }
 
     @Test
     void storesEachProbeResultOnceEvenWhenRedelivered() {

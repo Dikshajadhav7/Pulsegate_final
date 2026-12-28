@@ -1,5 +1,6 @@
 package io.pulsegate.analytics.repository;
 
+import java.time.Instant;
 import java.util.List;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -61,5 +62,10 @@ public class ChainResultRepository {
                 throw new IllegalStateException("Stored chain steps are not valid JSON", exception);
             }
         });
+    }
+
+    public int deleteOlderThan(Instant cutoff) {
+        return jdbc.update("DELETE FROM chain_results WHERE timestamp < :cutoff",
+                new MapSqlParameterSource("cutoff", ProbeResultRepository.toOffset(cutoff)));
     }
 }
